@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>語文大腦體操 - 圖形辨識配對產生器</title>
+    
+    <!-- 引入 PDF 轉換套件 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #0ea5e9; /* Sky 500 */
+            --primary-hover: #0284c7; /* Sky 600 */
+            --dark-color: #0c4a6e;    /* Sky 900 */
+            --bg-color: #f0f9ff;      /* Sky 50 */
+            --ans-red: #ef4444;       /* Red for answer circle */
+        }
+
+        body { 
+            font-family: "PingFang TC", "Microsoft JhengHei", Arial, sans-serif; 
+            background: var(--bg-color); 
+            margin: 0; 
+            padding: 0;
+            color: #334155;
+        }
+        
+        .top-banner { background: var(--primary-color); height: 5px; width: 100%; }
+
+        /* --- 控制面板 --- */
+        .controls {
+            background: white; 
+            padding: 20px; 
+            border-radius: 0 0 16px 16px; 
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+            max-width: 950px; 
+            margin: 0 auto 20px auto; 
+        }
+        
+        .controls h2 { margin: 0 0 12px 0; color: var(--dark-color); font-size: 1.5rem; display: flex; align-items: center; gap: 8px;}
+
+        .designer-info {
+            background: #e0f2fe; padding: 12px 16px; border-radius: 8px; font-size: 0.95rem;
+            color: #075985; margin-bottom: 20px; border-left: 4px solid var(--primary-color);
+            line-height: 1.6;
+        }
+
+        .control-grid { display: grid; gap: 15px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 6px; color: #475569; font-size: 0.9rem; }
+        input, select { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; }
+        input:focus, select:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.2); }
+
+        .btn-group { grid-column: 1 / -1; display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+        button { flex: 1; min-width: 140px; padding: 14px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; color: white; transition: all 0.2s; }
+        button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .gen-btn { background: var(--primary-color); }
+        .print-btn { background: #475569; }
+        .pdf-btn { background: #ea580c; }
+
+        /* 訊息提示框 */
+        #msgBox {
+            display: none; padding: 12px; border-radius: 8px; margin-bottom: 15px;
+            text-align: center; font-weight: bold; font-size: 15px;
+        }
+
+        /* --- 響應式 A4 預覽區 --- */
+        .preview-area { width: 100%; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; padding-bottom: 40px; }
+        .sheet-scaler { transform-origin: top center; margin-bottom: 20px; }
+
+        .sheet {
+            background: white; 
+            width: 210mm; 
+            height: 297mm; 
+            padding: 15mm 20mm; 
+            box-sizing: border-box; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); 
+            display: flex; 
+            flex-direction: column; 
+            position: relative;
+        }
+
+        .sheet-header { border-bottom: 3px double var(--primary-color); padding-bottom: 8px; margin-bottom: 12px; }
+        .sheet-title { text-align: center; font-size: 24pt; font-weight: 900; color: #0f172a; margin-bottom: 12px; letter-spacing: 2px; }
+        .sheet-info { display: flex; justify-content: space-between; font-size: 13pt; font-weight: bold; color: #334155; }
+
+        /* --- 任務指示區 --- */
+        .instruction-box {
+            background: #f0fdf4; border: 2px solid #bbf7d0; padding: 12px 15px; border-radius: 10px;
+            margin-bottom: 15px; display: flex; align-items: center; gap: 10px;
+        }
+        .instruction-text { font-size: 13pt; color: #166534; font-weight: bold; }
+        
+        /* --- 主要題目區 (逐行配對) --- */
+        .worksheet-body {
+            flex-grow: 1; 
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            border: 2px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 10px;
+            background: #fafaf9;
+        }
+
+        .task-row {
+            display: flex;
+            align-items: stretch;
+            border-bottom: 2px dashed #cbd5e1;
+            padding: 5px 0;
+            flex-grow: 1;
+        }
+        .task-row:last-child { border-bottom: none; }
+
+        .target-col {
+            flex: 0 0 18%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-right: 3px solid var(--primary-color);
+            background: #e0f2fe;
+            border-radius: 8px 0 0 8px;
+            margin-right: 15px;
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.05);
+        }
+
+        .options-col {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+        }
+
+        .symbol-item {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+            line-height: 1;
+            user-select: none;
+        }
+
+        /* 根據難度調整符號大小 */
+        .diff-easy .symbol-item { font-size: 4rem; }
+        .diff-medium .symbol-item { font-size: 3rem; }
+        .diff-hard .symbol-item { font-size: 2.5rem; }
+
+        /* --- 解答標記 --- */
+        .ans-circle {
+            position: absolute;
+            width: 120%; height: 120%;
+            border: 5px solid var(--ans-red);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 10;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            box-sizing: border-box;
+        }
+        
+        .faded { opacity: 0.15; filter: grayscale(100%); }
+
+        .sheet-footer { 
+            display: flex; justify-content: space-between; font-size: 10pt; color: #64748b; 
+            margin-top: 15px; padding-top: 10px; border-top: 1px solid #e2e8f0;
+        }
+
+        #hidden-capture { position: fixed; left: -5000px; width: 210mm; }
+
+        @media print {
+            .no-print { display: none; }
+            body { background: white; margin: 0; padding: 0;}
+            .sheet-scaler { transform: none !important; height: auto !important; margin: 0; }
+            .sheet { box-shadow: none; page-break-after: always; padding: 10mm 15mm; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-banner no-print"></div>
+
+<div class="controls no-print">
+    <h2>🎯 語文大腦體操 - 圖形辨識配對挑戰</h2>
+    <div style="font-weight: bold; margin-bottom: 12px; font-size: 1.1rem;">
+        <a href="https://www.facebook.com/profile.php?id=100063748491881" target="_blank" style="color: var(--primary-color); text-decoration: none;">設計者：鍾孟修 職能治療師</a>
+    </div>
+    <div class="designer-info">
+        <b>認知訓練升級：</b>經典的「視覺辨識與圖形配對 (Visual Discrimination)」，要求在眾多高度相似的干擾物中，找出與左側目標完全相同的圖案。<br>
+        <b>訓練目標：</b>有效提升<b>視覺敏銳度、細節觀察力、衝動控制</b>，並強化視覺區辨能力。越相似的圖形（如時鐘、表情）越能挑戰大腦的精細辨識！
+    </div>
+
+    <div id="msgBox"></div>
+
+    <div class="control-grid">
+        <div class="control-group">
+            <label>📝 測驗卷標題</label>
+            <input type="text" id="titleInput" value="圖形辨識配對大考驗">
+        </div>
+        <div class="control-group">
+            <label>🎭 辨識主題題庫</label>
+            <select id="themeSelect">
+                <option value="clocks" selected>時鐘辨識 (極具挑戰，需看細節)</option>
+                <option value="faces">表情符號 (相似度極高)</option>
+                <option value="hands">手勢與方向</option>
+                <option value="moons">月相變化 (觀察陰影差異)</option>
+                <option value="mixed">綜合隨機</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>⭐ 難易度 (行數與選項數)</label>
+            <select id="diffLevel">
+                <option value="easy">初階 (6行，每行 4 個選項)</option>
+                <option value="medium" selected>中階 (8行，每行 6 個選項)</option>
+                <option value="hard">高階 (10行，每行 8 個選項 + 些微旋轉)</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>📄 產生總頁數</label>
+            <input type="number" id="pageCount" value="1" min="1" max="15">
+        </div>
+        <div class="control-group">
+            <label>👁️ 答案顯示</label>
+            <select id="showAns">
+                <option value="yes_after" selected>附帶產生解答頁</option>
+                <option value="no">僅產生測驗題目</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="btn-group">
+        <button class="gen-btn" onclick="generateSheets()">✨ 產生配對圖</button>
+        <button class="print-btn" onclick="window.print()">🖨️ 直接列印</button>
+        <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF()">📱 下載 PDF</button>
+    </div>
+</div>
+
+<div class="preview-area" id="output"></div>
+<div id="hidden-capture"></div>
+
+<script>
+    // 主題圖庫 (刻意設計相似度高的集合)
+    const library = {
+        clocks: ["🕛","🕧","🕐","🕜","🕑","🕝","🕒","🕞","🕓","🕟","🕔","🕠","🕕","🕡","🕖","🕢","🕗","🕣","🕘","🕤","🕙","🕥","🕚","🕦"],
+        faces: ["😀","😁","😂","🤣","😃","😄","😅","😆","😉","😊","😋","😎","😍","😘","🥰","😗","😙","😚","☺️","🙂","🤗","🤩","🤔","🤨","😐","😑","😶","🙄","😏","😣","😥","😮","🤐","😯","😪","😫","🥱","😴","😌","😛","😜","😝","🤤","😒","😓","😔","😕","🙃","🤑","😲","☹️","🙁","😖","😞","😟","😤","😢","😭","😦","😧","😨","😩","🤯","😬","😰","😱","🥵","🥶","😳","🤪","😵","🥴","😠","😡","🤬","😷","🤒","🤕","🤢","🤮","🤧","😇","🥳","🥺","🤠","🤡","🤥","🤫","🤭","🧐","🤓","😈","👿"],
+        hands: ["👈","👉","☝️","👆","🖕","👇","✌️","🤞","🖖","🤘","🤙","🖐️","✋","👌","🤌","🤏","✌️","✍️","👏","👐","🙌","🤲","🤝","🤜","🤛","✊","👊"],
+        moons: ["🌑","🌒","🌓","🌔","🌕","🌖","🌗","🌘","🌙","🌚","🌛","🌜"],
+        hearts: ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💞","💓","💗","💖","💘","💝","💟"]
+    };
+
+    function showMessage(text, type = 'error') {
+        const msgBox = document.getElementById('msgBox');
+        msgBox.innerText = text;
+        msgBox.style.display = 'block';
+        msgBox.style.backgroundColor = type === 'error' ? '#fee2e2' : '#e0f2fe';
+        msgBox.style.color = type === 'error' ? '#b91c1c' : '#075985';
+        setTimeout(() => msgBox.style.display = 'none', 3000);
+    }
+
+    function shuffleArray(array) {
+        let newArr = [...array];
+        for (let i = newArr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [newArr[i], newArr[j]] = [newArr[j], newArr[i]];
+        }
+        return newArr;
+    }
+
+    function getRandomRotation(isHard) {
+        if (!isHard) return '';
+        const rot = Math.random() * 60 - 30; // -30 到 +30 度
+        return `transform: rotate(${rot}deg);`;
+    }
+
+    // 產生單頁的資料
+    function generateContentData(theme, diffLevel) {
+        let rows = 6;
+        let optionsCount = 4;
+        let isHard = false;
+
+        if (diffLevel === 'medium') { rows = 8; optionsCount = 6; }
+        if (diffLevel === 'hard') { rows = 10; optionsCount = 8; isHard = true; }
+
+        let pageData = [];
+        const themeKeys = Object.keys(library);
+
+        for (let r = 0; r < rows; r++) {
+            // 決定此行使用的主題
+            let currentTheme = theme;
+            if (theme === 'mixed') {
+                currentTheme = themeKeys[Math.floor(Math.random() * themeKeys.length)];
+            }
+            
+            let pool = [...library[currentTheme]];
+            pool = shuffleArray(pool);
+
+            // 挑選目標 (1個) 與 干擾項 (optionsCount - 1 個)
+            let targetEmoji = pool[0];
+            let distractors = pool.slice(1, optionsCount); // 拿剩下的作為干擾
+            
+            // 如果題庫數量不夠當干擾項(如月相只有12個但選項需要15個時)，則重複取樣
+            while(distractors.length < optionsCount - 1) {
+                let randomExtra = pool[Math.floor(Math.random() * pool.length)];
+                if(randomExtra !== targetEmoji) {
+                    distractors.push(randomExtra);
+                }
+            }
+
+            // 組裝選項列並打亂
+            let rowOptions = [
+                { emoji: targetEmoji, isTarget: true, style: getRandomRotation(isHard) }
+            ];
+            
+            distractors.forEach(d => {
+                rowOptions.push({ emoji: d, isTarget: false, style: getRandomRotation(isHard) });
+            });
+
+            rowOptions = shuffleArray(rowOptions);
+            
+            pageData.push({
+                target: { emoji: targetEmoji, style: getRandomRotation(isHard) },
+                options: rowOptions
+            });
+        }
+
+        return pageData;
+    }
+
+    // 產生測驗卷
+    function generateSheets() {
+        const title = document.getElementById('titleInput').value || "圖形辨識配對大考驗";
+        const theme = document.getElementById('themeSelect').value;
+        const diffLevel = document.getElementById('diffLevel').value;
+        const pages = Math.max(1, parseInt(document.getElementById('pageCount').value) || 1);
+        const showAns = document.getElementById('showAns').value;
+        const output = document.getElementById('output');
+
+        output.innerHTML = '<div style="padding: 20px; font-weight: bold; color: var(--primary-color); font-size: 18px;">正在為您繪製題目，請稍候...</div>';
+
+        setTimeout(() => {
+            output.innerHTML = '';
+            
+            for (let p = 1; p <= pages; p++) {
+                const pageData = generateContentData(theme, diffLevel);
+                
+                output.appendChild(renderPage(title, pageData, diffLevel, p, false));
+                
+                if (showAns === 'yes_after') {
+                    output.appendChild(renderPage(title + " (解答)", pageData, diffLevel, p, true));
+                }
+            }
+            
+            updateScale();
+            showMessage(`✨ 成功產生 ${pages} 頁挑戰圖！`, "success");
+
+        }, 50);
+    }
+
+    // 渲染單頁 DOM
+    function renderPage(title, data, diffLevel, pageNum, isAns) {
+        const scaler = document.createElement('div');
+        scaler.className = 'sheet-scaler';
+        const sheet = document.createElement('div');
+        sheet.className = 'sheet';
+
+        const diffClass = `diff-${diffLevel}`;
+
+        const rowsHTML = data.map(rowData => {
+            const optionsHTML = rowData.options.map(opt => {
+                let marker = '';
+                let opacityClass = '';
+                if (isAns) {
+                    if (opt.isTarget) {
+                        marker = `<div class="ans-circle"></div>`;
+                    } else {
+                        opacityClass = 'faded'; // 解答頁中淡化干擾物
+                    }
+                }
+                return `
+                    <div class="symbol-item ${opacityClass}">
+                        <div style="${opt.style}">${opt.emoji}</div>
+                        ${marker}
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="task-row">
+                    <div class="target-col">
+                        <div class="symbol-item">
+                            <div style="${rowData.target.style}">${rowData.target.emoji}</div>
+                        </div>
+                    </div>
+                    <div class="options-col">
+                        ${optionsHTML}
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        sheet.innerHTML = `
+            <div class="sheet-header">
+                <div class="sheet-title">${title}</div>
+                <div class="sheet-info">
+                    <span>姓名：__________</span>
+                    <span>日期：___月___日</span>
+                    <span>花費時間：___分___秒</span>
+                </div>
+            </div>
+
+            <div class="instruction-box">
+                <div style="font-size: 24pt;">👀</div>
+                <div class="instruction-text">任務指示：請觀察【左側】藍色框內的目標圖案，接著在【右側】眾多相似的圖案中，找出「完全一模一樣」的，並用筆把它圈起來！</div>
+            </div>
+            
+            <div class="worksheet-body ${diffClass}">
+                ${rowsHTML}
+            </div>
+
+            <div class="sheet-footer">
+                <span>${isAns ? '解答卷' : '測驗卷'} - 第 ${pageNum} 頁</span>
+                <span><a href="https://www.facebook.com/profile.php?id=100063748491881" target="_blank" style="color: #64748b; text-decoration: none;">設計者：鍾孟修 職能治療師</a></span>
+            </div>
+        `;
+        scaler.appendChild(sheet);
+        return scaler;
+    }
+
+    // 處理視窗縮放
+    function updateScale() {
+        const previewArea = document.querySelector('.preview-area');
+        if (!previewArea) return;
+        
+        const containerWidth = previewArea.clientWidth - 40;
+        const scalers = document.querySelectorAll('.sheet-scaler');
+        if (scalers.length === 0) return;
+        
+        const sheetWidth = 210 * 3.7795; 
+        let scale = containerWidth / sheetWidth;
+        if (scale > 1) scale = 1; 
+        
+        scalers.forEach(s => {
+            s.style.transform = `scale(${scale})`;
+            s.style.height = (297 * 3.7795 * scale) + "px";
+        });
+    }
+
+    // 下載 PDF
+    async function downloadPDF() {
+        const { jsPDF } = window.jspdf;
+        const btn = document.getElementById('pdfBtn');
+        const sheets = document.querySelectorAll('.sheet');
+        const hidden = document.getElementById('hidden-capture');
+        
+        if (sheets.length === 0) {
+            showMessage("請先點擊「產生配對圖」再下載 PDF", "error");
+            return;
+        }
+        
+        btn.disabled = true;
+        btn.innerText = "⏳ 準備轉換 PDF...";
+
+        try {
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            for (let i = 0; i < sheets.length; i++) {
+                btn.innerText = `⏳ 正在轉換第 ${i+1}/${sheets.length} 頁...`;
+                
+                const clone = sheets[i].cloneNode(true);
+                clone.style.transform = "none";
+                hidden.appendChild(clone);
+                
+                const canvas = await html2canvas(clone, { scale: 1.5, useCORS: true }); 
+                hidden.removeChild(clone);
+                
+                const imgData = canvas.toDataURL('image/jpeg', 0.85);
+                if (i > 0) pdf.addPage();
+                pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
+            }
+            pdf.save('大腦體操_圖形辨識配對.pdf');
+            showMessage("✅ PDF 下載完成！", "success");
+        } catch (e) {
+            console.error(e);
+            showMessage("轉換 PDF 時發生錯誤。建議直接使用「直接列印」。", "error");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "📱 下載 PDF";
+        }
+    }
+
+    window.addEventListener('resize', updateScale);
+    window.onload = generateSheets;
+</script>
+
+</body>
+</html>
